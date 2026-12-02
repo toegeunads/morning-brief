@@ -1,0 +1,31 @@
+name: Kakao Token Init (1회용)
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: "브라우저 주소창의 code= 뒤 값"
+        required: true
+      redirect_uri:
+        description: "카카오 앱에 등록한 Redirect URI"
+        required: true
+        default: "https://localhost"
+
+jobs:
+  init:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Exchange code for tokens
+        env:
+          KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+          KAKAO_CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          CODE: ${{ inputs.code }}
+          REDIRECT: ${{ inputs.redirect_uri }}
+        run: |
+          ARGS=(-d grant_type=authorization_code -d client_id="$KAKAO_REST_KEY" -d redirect_uri="$REDIRECT" -d code="$CODE")
+          [ -n "$KAKAO_CLIENT_SECRET" ] && ARGS+=(-d client_secret="$KAKAO_CLIENT_SECRET")
+          RES=$(curl -s -X POST https://kauth.kakao.com/oauth/token "${ARGS[@]}")
+          RT=$(echo "$RES" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("refresh_token",""))')
+          if [ -z "$RT" ]; then echo "토큰 발급 실패: $(echo "$RES" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d.get("error"),d.get("error_description"))')"; exit 1; fi
+          gh secret set KAKAO_REFRESH_TOKEN --repo ${{ github.repository }} --body "$RT"
+          echo "KAKAO_REFRESH_TOKEN 저장 완료"
