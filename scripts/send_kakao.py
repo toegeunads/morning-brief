@@ -2,7 +2,7 @@
 """docs/latest.json 을 읽어 카카오톡 '나에게 보내기'로 요약 카드를 발송한다.
 환경변수: KAKAO_REST_KEY, KAKAO_REFRESH_TOKEN, (선택) KAKAO_CLIENT_SECRET, PAGES_BASE
 새 refresh_token 이 내려오면 GITHUB_OUTPUT 으로 넘겨 워크플로가 시크릿을 갱신한다."""
-import json, os, sys, urllib.parse, urllib.request
+import json, os, sys, time, urllib.parse, urllib.request
 
 TOKEN_URL = "https://kauth.kakao.com/oauth/token"
 SEND_URL = "https://kapi.kakao.com/v2/api/talk/memo/default/send"
@@ -34,30 +34,61 @@ def refresh():
     return res["access_token"]
 
 
-def build_text(d):
-    m = {x["name"]: x for x in d.get("markets", [])}
-    def q(name):
-        x = m.get(name)
-        return f'{name} {x["value"]}({x["change"]})' if x else ""
-    lines = [f'[Morning Brief] {d["date"]}', " · ".join(filter(None, [q("KOSPI"), q("S&P 500")])), ""]
-    heads = [s["items"][0]["title"] for s in d["sections"] if s.get("items")][:3]
-    lines += [f"- {h}" for h in heads]
-    text = "\n".join(lines)
-    return text if len(text) <= 200 else text[:197] + "..."  # 텍스트 템플릿 200자 제한
+LIMIT = 200  # 카카오 텍스트 템플릿 글자 수 제한
+
+
+def cut(s, n):
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def pack(header, lines):
+    """header + lines 를 200자 이하 메시지 여러 개로 나눈다. 여러 통이면 [섹션 1/2] 표기."""
+    chunks, cur = [], []
+    for ln in lines:
+        trial = "\n".join([header + " 0/0"] + cur + [ln])
+        if cur and len(trial) > LIMIT:
+            chunks.append(cur)
+            cur = []
+        cur.append(ln)
+    if cur:
+        chunks.append(cur)
+    n = len(chunks)
+    return ["\n".join([header if n == 1 else f"{header} {i}/{n}"] + c) for i, c in enumerate(chunks, 1)]
+
+
+def build_messages(d):
+    msgs = []
+    arrow = {"up": "▲", "down": "▼"}
+    mk = [f'{m["name"]} {m["value"]} {arrow.get(m.get("dir"), "")}{m.get("change", "").lstrip("+-")}'.strip()
+          for m in d.get("markets", [])]
+    msgs += pack(f'[Morning Brief] {d["date"]}', mk)
+    if d.get("summary"):
+        msgs += pack("[시황]", [d["summary"]]) if len(d["summary"]) <= LIMIT - 10 else [cut("[시황]\n" + d["summary"], LIMIT)]
+    if d.get("good"):
+        msgs += pack("[호재]", [f'+ {cut(x["title"], 60)}' for x in d["good"]])
+    if d.get("bad"):
+        msgs += pack("[악재]", [f'- {cut(x["title"], 60)}' for x in d["bad"]])
+    for s in d.get("sections", []):
+        lines = [f'{i}. {cut(it["title"], 55)}' for i, it in enumerate(s.get("items", []), 1)]
+        msgs += pack(f'[{s["name"]}]', lines)
+    return msgs
 
 
 def main():
     d = json.load(open("docs/latest.json", encoding="utf-8"))
     url = f'{os.environ["PAGES_BASE"].rstrip("/")}/{d["file"]}'
-    template = {"object_type": "text", "text": build_text(d),
-                "link": {"web_url": url, "mobile_web_url": url},
-                "button_title": "전체 보기"}
     token = refresh()
-    res = post(SEND_URL, {"template_object": json.dumps(template, ensure_ascii=False)},
-               {"Authorization": f"Bearer {token}"})
-    if res.get("result_code") != 0:
-        sys.exit(f"발송 실패: {res}")
-    print("카톡 발송 완료:", url)
+    msgs = build_messages(d)
+    for i, text in enumerate(msgs, 1):
+        template = {"object_type": "text", "text": text,
+                    "link": {"web_url": url, "mobile_web_url": url},
+                    "button_title": "전체 보기"}
+        res = post(SEND_URL, {"template_object": json.dumps(template, ensure_ascii=False)},
+                   {"Authorization": f"Bearer {token}"})
+        if res.get("result_code") != 0:
+            sys.exit(f"{i}번째 발송 실패: {res}")
+        time.sleep(0.7)  # 순서 유지
+    print(f"카톡 {len(msgs)}통 발송 완료:", url)
 
 
 if __name__ == "__main__":
