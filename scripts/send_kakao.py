@@ -8,7 +8,7 @@ TOKEN_URL = "https://kauth.kakao.com/oauth/token"
 SEND_URL = "https://kapi.kakao.com/v2/api/talk/memo/default/send"
 
 
-def post(url, data, headers=None):
+def post(url, data, headers=None, fatal=True):
     body = urllib.parse.urlencode(data).encode()
     req = urllib.request.Request(url, data=body, headers=headers or {})
     req.add_header("Content-Type", "application/x-www-form-urlencoded;charset=utf-8")
@@ -16,7 +16,56 @@ def post(url, data, headers=None):
         with urllib.request.urlopen(req, timeout=20) as r:
             return json.loads(r.read().decode())
     except urllib.error.HTTPError as e:
-        sys.exit(f"HTTP {e.code} {url}: {e.read().decode()}")
+        msg = f"HTTP {e.code} {url}: {e.read().decode()}"
+        if fatal:
+            sys.exit(msg)
+        return {"error": msg}
+
+
+def fit_op(m, limit=14):
+    """카드 표 오른쪽 값: '5,284.58 ▲1.21%' 형태, 길면 공백·소수점 순으로 줄인다."""
+    arrow = {"up": "▲", "down": "▼"}.get(m.get("dir"), "")
+    chg = m.get("change", "").lstrip("+-")
+    v = m["value"]
+    for cand in (f"{v} {arrow}{chg}", f"{v}{arrow}{chg}", f"{v.split('.')[0]} {arrow}{chg}", v):
+        if len(cand) <= limit:
+            return cand
+    return v[:limit]
+
+
+def build_card(d, url, base):
+    """피드 템플릿: 헤더 이미지 + 지수 표(5행 + 합계행) + 핵심 한 줄 + 전체 보기 버튼."""
+    m = {x["name"]: x for x in d.get("markets", [])}
+    rows = [("KOSPI", "KOSPI"), ("KOSDAQ", "KOSDAQ"), ("S&P500", "S&P 500"), ("NASDAQ", "NASDAQ"), ("원/달러", "원/달러")]
+    items = [{"item": label, "item_op": fit_op(m[k])} for label, k in rows if k in m]
+    link = {"web_url": url, "mobile_web_url": url}
+    top = ""
+    for s in d.get("sections", []):
+        if s.get("items"):
+            top = s["items"][0]["title"]
+            break
+    date_short = d["date"].split(" ")[0][5:].replace(".", ".") + " " + (d["date"].split(" ")[1] if " " in d["date"] else "")
+    card = {
+        "object_type": "feed",
+        "content": {
+            "title": cut(top or "오늘의 브리핑", 60),
+            "description": cut(d.get("summary", ""), 90),
+            "image_url": f"{base}/assets/header.png",
+            "image_width": 800, "image_height": 400,
+            "link": link,
+        },
+        "item_content": {
+            "profile_text": "Morning Brief",
+            "title_image_text": cut(f"{date_short} 시황", 24),
+            "title_image_category": "직전 거래일 종가",
+            "items": items[:5],
+        },
+        "buttons": [{"title": "전체 브리핑 보기", "link": link}],
+    }
+    if "WTI" in m:
+        card["item_content"]["sum"] = "WTI"
+        card["item_content"]["sum_op"] = fit_op(m["WTI"])
+    return card
 
 
 def refresh():
@@ -76,9 +125,17 @@ def build_messages(d):
 
 def main():
     d = json.load(open("docs/latest.json", encoding="utf-8"))
-    url = f'{os.environ["PAGES_BASE"].rstrip("/")}/{d["file"]}'
+    base = os.environ["PAGES_BASE"].rstrip("/")
+    url = f'{base}/{d["file"]}'
     token = refresh()
-    msgs = build_messages(d)
+    auth = {"Authorization": f"Bearer {token}"}
+    res = post(SEND_URL, {"template_object": json.dumps(build_card(d, url, base), ensure_ascii=False)},
+               auth, fatal=False)
+    if res.get("result_code") == 0:
+        print("카톡 카드 1통 발송 완료:", url)
+        return
+    print("카드 발송 실패, 텍스트로 대체:", res)
+    msgs = build_messages(d)[:1]
     for i, text in enumerate(msgs, 1):
         template = {"object_type": "text", "text": text,
                     "link": {"web_url": url, "mobile_web_url": url},
