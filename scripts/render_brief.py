@@ -76,12 +76,32 @@ def section_html(sec):
     return out
 
 
+def weather_html(ws):
+    """날짜 아래 작은 날씨 줄: 3열 x 2행. 항목 {city, sky, low, high}"""
+    if not ws:
+        return ""
+    cells = []
+    for w in ws:
+        lo, hi = w.get("low", ""), w.get("high", "")
+        temp = f"{lo}° / {hi}°" if lo != "" and hi != "" else "확인 불가"
+        cells.append(f'<td width="33%" valign="top" style="padding:6px 4px;">'
+                     f'<div style="font-size:12px;font-weight:700;color:{INK};">{E(w["city"])}'
+                     f'<span style="font-weight:500;color:{SUB};"> {E(w.get("sky", ""))}</span></div>'
+                     f'<div style="font-size:11px;color:{MUTE};margin-top:1px;">{E(temp)}</div></td>')
+    rows = "".join(f"<tr>{''.join(cells[i:i + 3])}</tr>" for i in range(0, len(cells), 3))
+    return (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+            f'style="margin-top:14px;border-top:1px solid {LINE};table-layout:fixed;">'
+            f'<tr><td colspan="3" style="padding:10px 4px 2px 4px;font-size:10px;font-weight:700;letter-spacing:1.5px;color:{MUTE};">'
+            f'WEATHER <span style="font-weight:500;letter-spacing:0;">오늘 최저 / 최고</span></td></tr>{rows}</table>')
+
+
 def render(d):
     sec_names = " · ".join(s["name"] for s in d["sections"])
     head = (f'<div style="font-size:11px;font-weight:700;letter-spacing:2px;color:{MUTE};">MORNING BRIEF</div>'
             f'<div style="font-size:26px;font-weight:800;color:{INK};margin-top:6px;letter-spacing:-0.6px;">{E(d["date"])}</div>'
             f'<div style="font-size:12px;color:{SUB};margin-top:6px;">수집 구간 {E(d["window"])}</div>'
-            f'<div style="font-size:12px;color:{MUTE};margin-top:2px;">{E(sec_names)}</div>')
+            f'<div style="font-size:12px;color:{MUTE};margin-top:2px;">{E(sec_names)}</div>'
+            + weather_html(d.get("weather", [])))
     dash = label("MARKET", d.get("market_asof", "")) + markets_html(d["markets"])
     if d.get("summary"):
         dash += (f'<div style="margin-top:14px;padding:12px 14px;background:rgba(29,29,31,0.04);background-color:#f3f4f6;'
