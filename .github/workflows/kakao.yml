@@ -15,6 +15,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Wait for Pages deploy
         run: sleep 60
+      - name: Hold until 08:00 KST
+        run: |
+          # 08:00 KST 전에 준비되면 08:00까지 대기, 이후면 즉시 발송
+          now=$(date -u +%s)
+          target=$(TZ=Asia/Seoul date -d "$(TZ=Asia/Seoul date +%F) 08:00" +%s)
+          wait=$((target - now))
+          if [ $wait -gt 0 ] && [ $wait -lt 7200 ]; then echo "wait ${wait}s"; sleep $wait; else echo "send now"; fi
       - name: Send KakaoTalk
         id: send
         env:
