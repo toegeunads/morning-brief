@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       code:
-        description: "브라우저 주소창의 code= 뒤 값"
+        description: "동의 후 주소창 전체(https://localhost/?code=...) 또는 code 값"
         required: true
       redirect_uri:
         description: "카카오 앱에 등록한 Redirect URI"
@@ -22,6 +22,7 @@ jobs:
           CODE: ${{ inputs.code }}
           REDIRECT: ${{ inputs.redirect_uri }}
         run: |
+          CODE=$(python3 -c 'import sys,urllib.parse as u;v=sys.argv[1].strip();q=u.parse_qs(u.urlparse(v).query);print(q["code"][0] if "code" in q else v)' "$CODE")
           ARGS=(-d grant_type=authorization_code -d client_id="$KAKAO_REST_KEY" -d redirect_uri="$REDIRECT" -d code="$CODE")
           [ -n "$KAKAO_CLIENT_SECRET" ] && ARGS+=(-d client_secret="$KAKAO_CLIENT_SECRET")
           RES=$(curl -s -X POST https://kauth.kakao.com/oauth/token "${ARGS[@]}")
