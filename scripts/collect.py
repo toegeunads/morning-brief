@@ -12,18 +12,18 @@ UA = {"User-Agent": "Mozilla/5.0 (MorningBrief)"}
 WD = "월화수목금토일"
 
 SECTIONS = {
-    "경제": [("연합뉴스", "https://www.yna.co.kr/rss/economy.xml"), ("한국경제", "https://www.hankyung.com/feed/economy")],
-    "금융": [("연합뉴스", "https://www.yna.co.kr/rss/market.xml"), ("한국경제", "https://www.hankyung.com/feed/finance")],
-    "기업": [("연합뉴스", "https://www.yna.co.kr/rss/industry.xml"), ("한국경제", "https://www.hankyung.com/feed/industry")],
-    "사회": [("연합뉴스", "https://www.yna.co.kr/rss/society.xml"), ("한국경제", "https://www.hankyung.com/feed/society")],
-    "국제": [("연합뉴스", "https://www.yna.co.kr/rss/international.xml"), ("한국경제", "https://www.hankyung.com/feed/international")],
+    "경제": [("연합뉴스", "https://www.yna.co.kr/rss/economy.xml"), ("매일경제", "https://www.mk.co.kr/rss/30100041/")],
+    "금융": [("연합뉴스", "https://www.yna.co.kr/rss/market.xml"), ("매일경제", "https://www.mk.co.kr/rss/50200011/")],
+    "기업": [("연합뉴스", "https://www.yna.co.kr/rss/industry.xml"), ("매일경제", "https://www.mk.co.kr/rss/50100032/")],
+    "사회": [("연합뉴스", "https://www.yna.co.kr/rss/society.xml"), ("매일경제", "https://www.mk.co.kr/rss/50400012/")],
+    "국제": [("연합뉴스", "https://www.yna.co.kr/rss/international.xml"), ("매일경제", "https://www.mk.co.kr/rss/30300018/")],
 }
 MARKETS = [("KOSPI", "^KS11"), ("KOSDAQ", "^KQ11"), ("S&P 500", "^GSPC"), ("NASDAQ", "^IXIC"),
            ("DOW", "^DJI"), ("원/달러", "KRW=X"), ("WTI", "CL=F"), ("美 10년물", "^TNX")]
 CITIES = [("서울", 37.57, 126.98), ("부산", 35.18, 129.08), ("광주", 35.16, 126.85),
           ("대전", 36.35, 127.38), ("원주", 37.34, 127.92), ("제주", 33.50, 126.53)]
 GOOD = ["상승", "급등", "반등", "최대", "최고", "호조", "흑자", "수주", "돌파", "증가", "개선", "타결", "합의", "회복", "인하", "훈풍"]
-BAD = ["하락", "급락", "우려", "적자", "감소", "위기", "둔화", "경고", "피해", "사고", "부진", "손실", "파업", "폭락", "충격", "리스크"]
+BAD = ["하락", "급락", "우려", "적자", "감소", "위기", "둔화", "경고", "피해", "사고", "부진", "손실", "파업", "폭락", "충격", "리스크", "꺾", "그쳐", "하회", "역대 최대 적자"]
 
 
 def get(url, timeout=20):
@@ -137,7 +137,7 @@ def markets():
             diff = c - pc
             out.append({"name": name, "value": val, "change": chg,
                         "dir": "up" if diff > 0 else "down" if diff < 0 else "flat",
-                        "note": f"시가 {o:,.2f}" if o and sym not in ("KRW=X", "^TNX") else ""})
+                        "note": (f"시가 {o:,.2f}" if o and sym not in ("KRW=X", "^TNX") else "Yahoo 기준" if sym == "KRW=X" else "")})
         except Exception as e:
             print(f"market fail {sym}: {e}", file=sys.stderr)
             out.append({"name": name, "value": "확인 불가", "change": "-", "dir": "flat", "note": ""})
