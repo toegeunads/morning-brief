@@ -1,0 +1,60 @@
+name: Auto Morning Brief
+on:
+  schedule:
+    - cron: "30 22 * * 0-4"   # KST 월~금 07:30 (주말 제외)
+  workflow_dispatch:
+    inputs:
+      send:
+        description: "카톡 발송 여부"
+        default: "true"
+
+permissions:
+  contents: write
+
+jobs:
+  brief:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect & render
+        run: |
+          D=$(TZ=Asia/Seoul date +%Y%m%d)
+          python3 scripts/collect.py /tmp/news.json
+          python3 scripts/render_brief.py /tmp/news.json docs/$D.html
+          python3 - <<EOF
+          import json
+          d=json.load(open('/tmp/news.json')); d['file']='$D.html'
+          json.dump(d,open('docs/latest.json','w'),ensure_ascii=False)
+          open('docs/index.html','w').write('<meta http-equiv="refresh" content="0;url=$D.html">')
+          EOF
+      - name: Commit & push
+        run: |
+          git config user.name "Morning Brief"
+          git config user.email "noreply@anthropic.com"
+          git add docs
+          git commit -m "brief $(TZ=Asia/Seoul date +%Y%m%d) (auto)" || echo "no change"
+          git push
+      - name: Wait for Pages deploy
+        if: github.event_name == 'schedule' || inputs.send == 'true'
+        run: sleep 90
+      - name: Hold until 08:00 KST
+        if: github.event_name == 'schedule'
+        run: |
+          now=$(date -u +%s)
+          target=$(TZ=Asia/Seoul date -d "$(TZ=Asia/Seoul date +%F) 08:00" +%s)
+          wait=$((target - now))
+          if [ $wait -gt 0 ] && [ $wait -lt 7200 ]; then echo "wait ${wait}s"; sleep $wait; else echo "send now"; fi
+      - name: Send KakaoTalk
+        id: send
+        if: github.event_name == 'schedule' || inputs.send == 'true'
+        env:
+          KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+          KAKAO_CLIENT_SECRET: ${{ secrets.KAKAO_CLIENT_SECRET }}
+          KAKAO_REFRESH_TOKEN: ${{ secrets.KAKAO_REFRESH_TOKEN }}
+          PAGES_BASE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: python3 scripts/send_kakao.py
+      - name: Rotate refresh token
+        if: steps.send.outputs.new_refresh_token != ''
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: gh secret set KAKAO_REFRESH_TOKEN --repo ${{ github.repository }} --body "${{ steps.send.outputs.new_refresh_token }}"
